@@ -1,0 +1,364 @@
+{
+  "executedAtUTC": "2026-12-13T09:15:36.709607+00:00",
+  "modelId": "amazon.nova-lite-v1:0",
+  "region": "us-east-2",
+  "profile": "dental-id-ia",
+  "invocations": 1,
+  "maxTokens": 2048,
+  "image": {
+    "path": "validation/synthetic-dental-chart.png",
+    "bytes": 56814,
+    "format": "png"
+  },
+  "pricingBasisUSDper1K": {
+    "input": 6e-05,
+    "output": 0.00024
+  },
+  "elapsedSeconds": 10.58,
+  "usage": {
+    "inputTokens": 2091,
+    "outputTokens": 1723,
+    "totalTokens": 3814
+  },
+  "stopReason": "end_turn",
+  "metricsLatencyMs": 9783,
+  "estimatedCostUSD": 0.000539,
+  "rawResponseText": "```json\n{\n  \"imageQuality\": {\n    \"level\": \"LIMITED\",\n    \"limitations\": [\"Synthetic image, not a real radiograph or patient record\"]\n  },\n  \"findings\": [\n    {\"fdiCode\": \"11\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"12\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"13\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"14\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"15\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"16\", \"presence\": \"PRESENT\", \"restorationVisible\": true, \"crownVisible\": false, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Tooth with a visible restoration\"},\n    {\"fdiCode\": \"17\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"18\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"21\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"22\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"23\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"24\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": true, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape with visible endodontic treatment\"},\n    {\"fdiCode\": \"25\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"26\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"27\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"28\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"31\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"32\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"33\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"34\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"35\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"36\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"37\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"38\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"41\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"42\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"43\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"44\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"45\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"46\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"47\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"},\n    {\"fdiCode\": \"48\", \"presence\": \"PRESENT\", \"restorationVisible\": false, \"crownVisible\": null, \"endodonticTreatmentVisible\": null, \"confidence\": \"MEDIUM\", \"note\": \"Standard tooth shape\"}\n  ]\n}\n```",
+  "parsedJson": {
+    "imageQuality": {
+      "level": "LIMITED",
+      "limitations": [
+        "Synthetic image, not a real radiograph or patient record"
+      ]
+    },
+    "findings": [
+      {
+        "fdiCode": "11",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "12",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "13",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "14",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "15",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "16",
+        "presence": "PRESENT",
+        "restorationVisible": true,
+        "crownVisible": false,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Tooth with a visible restoration"
+      },
+      {
+        "fdiCode": "17",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "18",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "21",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "22",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "23",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "24",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": true,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape with visible endodontic treatment"
+      },
+      {
+        "fdiCode": "25",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "26",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "27",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "28",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "31",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "32",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "33",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "34",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "35",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "36",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "37",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "38",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "41",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "42",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "43",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "44",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "45",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "46",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "47",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      },
+      {
+        "fdiCode": "48",
+        "presence": "PRESENT",
+        "restorationVisible": false,
+        "crownVisible": null,
+        "endodonticTreatmentVisible": null,
+        "confidence": "MEDIUM",
+        "note": "Standard tooth shape"
+      }
+    ]
+  },
+  "pydanticValidation": {
+    "valid": true,
+    "imageQuality": "LIMITED",
+    "findingsCount": 32,
+    "fdiCodes": [
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "26",
+      "27",
+      "28",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "36",
+      "37",
+      "38",
+      "41",
+      "42",
+      "43",
+      "44",
+      "45",
+      "46",
+      "47",
+      "48"
+    ]
+  }
+}

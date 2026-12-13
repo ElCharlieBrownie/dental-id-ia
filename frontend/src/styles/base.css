@@ -1,0 +1,65 @@
+/* Design tokens and base styles — Dental ID AI clinical SaaS theme. */
+
+:root {
+  --bg: #f5f8f7;
+  --surface: #ffffff;
+  --surface-soft: #eef5f2;
+  --mint: #d9f2e9;
+  --mint-soft: #eefaf5;
+  --primary: #0d9488;
+  --primary-dark: #0b6e63;
+  --petrol: #134e5e;
+  --petrol-dark: #0d3a47;
+  --text: #1b3038;
+  --muted: #5f7482;
+  --border: #dce6e2;
+  --border-strong: #c3d2cc;
+
+  --success-bg: #e3f4ea;
+  --success-text: #14663c;
+  --warning-bg: #fdf0d5;
+  --warning-text: #8a5a12;
+  --danger-bg: #fde8e8;
+  --danger-text: #9c2b2b;
+  --info-bg: #e0eefb;
+  --info-text: #17557f;
+  --neutral-bg: #edf1f2;
+  --neutral-text: #54666f;
+
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow: 0 1px 2px rgb(13 58 71 / 6%), 0 4px 16px rgb(13 58 71 / 5%);
+  --shadow-sm: 0 1px 3px rgb(13 58 71 / 7%);
+
+  font-family:
+    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  color: var(--petrol-dark);
+  letter-spacing: -0.01em;
+}
+
+button {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

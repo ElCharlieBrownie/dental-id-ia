@@ -1,0 +1,405 @@
+# Dental ID AI — MVP infrastructure (T-02 preparation only).
+#
+# DO NOT DEPLOY without explicit user authorization and an active AWS
+# Budgets alert. Deploy region must be us-east-2. The Bedrock model is
+# invoked on-demand with its single-region modelId below; cross-region
+# inference profiles are forbidden without express authorization (RF-25).
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Dental ID AI MVP: private S3 evidence bucket, single DynamoDB table,
+  HTTP API and five Lambdas (case/record management, async Bedrock
+  analysis worker with idempotent S3 trigger, deterministic comparison).
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: dental-id-ia
+    Description: Prefix for resource names (everything stays in us-east-2).
+  CorsOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Single browser origin allowed by the HTTP API CORS policy.
+  ModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: >-
+      Single-region on-demand Bedrock modelId for us-east-2. NEVER a
+      cross-region inference profile (e.g. us.amazon.nova-lite-v1:0)
+      without express authorization (RF-25).
+  AnalysisMode:
+    Type: String
+    Default: mock
+    AllowedValues:
+      - mock
+      - bedrock
+    Description: >-
+      mock = SIMULADO findings, no Bedrock call and no inference cost.
+      Default is mock; switch to bedrock only when authorized.
+  StorageBackend:
+    Type: String
+    Default: mock
+    AllowedValues:
+      - mock
+      - s3
+    Description: >-
+      Explicit evidence-storage selection. mock (default, in-memory/local)
+      or s3. BUCKET_NAME alone never activates S3; no silent fallback.
+  BedrockMaxTokens:
+    Type: Number
+    Default: 3072
+    MinValue: 512
+    MaxValue: 8192
+    Description: Explicit Converse maxTokens cap (smoke test used 1723 output tokens).
+  MaxUploadBytes:
+    Type: Number
+    Default: 10485760
+    Description: Maximum evidence size in bytes (10 MiB).
+  PresignTtlSeconds:
+    Type: Number
+    Default: 900
+    Description: S3 presigned URL lifetime in seconds (15 minutes).
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 30
+    MemorySize: 256
+
+Resources:
+  # ------------------------------------------------------------------ S3
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-evidence-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  # ------------------------------------------------------------- DynamoDB
+  DentalIdTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectName}-table"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+
+  # -------------------------------------------------------------- HTTP API
+  DentalIdApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub "${ProjectName}-api"
+      StageName: Prod
+      CorsConfiguration:
+        AllowHeaders:
+          - content-type
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        AllowOrigins:
+          - !Ref CorsOrigin
+        MaxAge: 300
+
+  # ------------------------------------------------------------- Lambdas
+  CreateCaseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-create-case"
+      CodeUri: ../backend/src
+      Handler: handlers.create_case.handler
+      Policies:
+        - Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt DentalIdTable.Arn
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DentalIdTable}/index/GSI1"
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DentalIdTable
+      Events:
+        CreateCase:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases
+            Method: POST
+        ListCases:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases
+            Method: GET
+        GetCase:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}
+            Method: GET
+        UpdateCase:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}
+            Method: PATCH
+        CreatePerson:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/persons
+            Method: POST
+        ListPersons:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/persons
+            Method: GET
+        GetPerson:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/persons/{personId}
+            Method: GET
+
+  UploadRecordFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-upload-record"
+      CodeUri: ../backend/src
+      Handler: handlers.upload_record.handler
+      Policies:
+        - Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt DentalIdTable.Arn
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DentalIdTable}/index/GSI1"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ProjectName}-evidence-${AWS::AccountId}-${AWS::Region}/cases/*"
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DentalIdTable
+          # Constructed name (not !Ref EvidenceBucket) to avoid a circular
+          # dependency: bucket notification -> permission -> worker -> bucket.
+          BUCKET_NAME: !Sub "${ProjectName}-evidence-${AWS::AccountId}-${AWS::Region}"
+          STORAGE_BACKEND: !Ref StorageBackend
+          MAX_UPLOAD_BYTES: !Sub "${MaxUploadBytes}"
+          PRESIGN_TTL_SECONDS: !Sub "${PresignTtlSeconds}"
+      Events:
+        RegisterRecord:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records
+            Method: POST
+        PresignRecord:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records/presign
+            Method: POST
+        ConfirmRecord:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records/{recordId}/confirm
+            Method: POST
+        ListRecords:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records
+            Method: GET
+        GetRecord:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records/{recordId}
+            Method: GET
+        GetRecordDownloadUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records/{recordId}/download-url
+            Method: GET
+
+  AnalyzeRecordApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-analyze-record-api"
+      CodeUri: ../backend/src
+      Handler: handlers.analyze_record.api_handler
+      Policies:
+        - Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt AnalyzeRecordWorkerFunction.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt DentalIdTable.Arn
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DentalIdTable}/index/GSI1"
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DentalIdTable
+          WORKER_FUNCTION_NAME: !Ref AnalyzeRecordWorkerFunction
+      Events:
+        AnalyzeRecord:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/records/{recordId}/analyze
+            Method: POST
+
+  AnalyzeRecordWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-analyze-record-worker"
+      CodeUri: ../backend/src
+      Handler: handlers.analyze_record.worker_handler
+      Timeout: 300
+      MemorySize: 1024
+      Policies:
+        - Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ProjectName}-evidence-${AWS::AccountId}-${AWS::Region}/cases/*"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ProjectName}-evidence-${AWS::AccountId}-${AWS::Region}/cases/*/analysis/*"
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt DentalIdTable.Arn
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DentalIdTable}/index/GSI1"
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                Resource: !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelId}"
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DentalIdTable
+          BUCKET_NAME: !Sub "${ProjectName}-evidence-${AWS::AccountId}-${AWS::Region}"
+          STORAGE_BACKEND: !Ref StorageBackend
+          MODEL_ID: !Ref ModelId
+          ANALYSIS_MODE: !Ref AnalysisMode
+          BEDROCK_MAX_TOKENS: !Sub "${BedrockMaxTokens}"
+      Events:
+        EvidenceCreated:
+          Type: S3
+          Properties:
+            Bucket: !Ref EvidenceBucket
+            Events:
+              - s3:ObjectCreated:*
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: cases/
+
+  CompareRecordsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-compare-records"
+      CodeUri: ../backend/src
+      Handler: handlers.compare_records.handler
+      Policies:
+        - Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                Resource:
+                  - !GetAtt DentalIdTable.Arn
+                  - !Sub "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${DentalIdTable}/index/GSI1"
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DentalIdTable
+      Events:
+        CreateComparison:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/comparisons
+            Method: POST
+        ListComparisons:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/comparisons
+            Method: GET
+        GetComparison:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DentalIdApi
+            Path: /cases/{caseId}/comparisons/{comparisonId}
+            Method: GET
+
+Outputs:
+  HttpApiId:
+    Description: Dental ID AI HTTP API id
+    Value: !Ref DentalIdApi
+  EvidenceBucketName:
+    Description: Private evidence bucket
+    Value: !Ref EvidenceBucket
+  TableName:
+    Description: Single DynamoDB table
+    Value: !Ref DentalIdTable
+  AnalyzeWorkerFunctionName:
+    Description: Async Bedrock worker (idempotent S3 trigger)
+    Value: !Ref AnalyzeRecordWorkerFunction
