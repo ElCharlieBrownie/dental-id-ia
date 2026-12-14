@@ -18,6 +18,7 @@ from domain.schemas import (
     CreateCaseRequest,
     CreatePersonRequest,
     CreateRecordRequest,
+    RecordStatus,
 )
 from domain.services import CaseService
 from domain.storage import MockEvidenceStorage, StorageMismatchError, UrlExpiredError
@@ -99,6 +100,97 @@ class EvidenceUploadTests(unittest.TestCase):
             self.case.case_id, result.record_id, ConfirmUploadRequest(sha256=SHA)
         )
         self.assertEqual(again.record_id, record.record_id)
+
+    def test_analyzed_record_without_hash_computes_and_persists_hash_without_state_regression(self):
+        result = self._presign_am()
+        self._upload_ok(result)
+        record = self.service.get_record(self.case.case_id, result.record_id)
+        record.status = RecordStatus.ANALYZED
+        self.repo.put_record(record)
+
+        confirmed = self.uploads.confirm_upload(self.case.case_id, result.record_id)
+
+        persisted = self.service.get_record(self.case.case_id, result.record_id)
+        self.assertEqual(confirmed.sha256, SHA)
+        self.assertEqual(persisted.sha256, SHA)
+        self.assertEqual(confirmed.status, RecordStatus.ANALYZED)
+        self.assertEqual(persisted.status, RecordStatus.ANALYZED)
+        self.assertEqual(
+            b"".join(self.storage.iter_object_chunks(result.s3_key)),
+            DATA,
+        )
+
+    def test_analyzed_record_with_hash_remains_idempotent(self):
+        result = self._presign_am()
+        self._upload_ok(result)
+        self.uploads.confirm_upload(self.case.case_id, result.record_id)
+        record = self.service.get_record(self.case.case_id, result.record_id)
+        record.status = RecordStatus.ANALYZED
+        self.repo.put_record(record)
+
+        confirmed = self.uploads.confirm_upload(
+            self.case.case_id, result.record_id, ConfirmUploadRequest(sha256=SHA)
+        )
+
+        self.assertEqual(confirmed.status, RecordStatus.ANALYZED)
+        self.assertEqual(confirmed.sha256, SHA)
+        with self.assertRaises(UnprocessableError):
+            self.uploads.confirm_upload(
+                self.case.case_id,
+                result.record_id,
+                ConfirmUploadRequest(sha256="0" * 64),
+            )
+        self.assertEqual(record.status, RecordStatus.ANALYZED)
+        self.assertEqual(record.sha256, SHA)
+
+    def test_analyzed_record_without_hash_rejects_incorrect_declared_hash_preserving_status(self):
+        result = self._presign_am()
+        self._upload_ok(result)
+        record = self.service.get_record(self.case.case_id, result.record_id)
+        record.status = RecordStatus.ANALYZED
+        self.repo.put_record(record)
+
+        with self.assertRaises(UnprocessableError):
+            self.uploads.confirm_upload(
+                self.case.case_id,
+                result.record_id,
+                ConfirmUploadRequest(sha256="0" * 64),
+            )
+
+        persisted = self.service.get_record(self.case.case_id, result.record_id)
+        self.assertEqual(persisted.status, RecordStatus.ANALYZED)
+        self.assertIsNone(persisted.sha256)
+
+    def test_analyzed_record_without_hash_rejects_missing_object_preserving_status(self):
+        result = self._presign_am()
+        record = self.service.get_record(self.case.case_id, result.record_id)
+        record.status = RecordStatus.ANALYZED
+        self.repo.put_record(record)
+
+        with self.assertRaises(UnprocessableError):
+            self.uploads.confirm_upload(self.case.case_id, result.record_id)
+
+        persisted = self.service.get_record(self.case.case_id, result.record_id)
+        self.assertEqual(persisted.status, RecordStatus.ANALYZED)
+        self.assertIsNone(persisted.sha256)
+
+    def test_duplicate_content_on_analyzed_record_still_conflicts_without_changing_status(self):
+        first = self._presign_am()
+        self._upload_ok(first)
+        self.uploads.confirm_upload(self.case.case_id, first.record_id)
+
+        duplicate = self._presign_am(file_name="am-duplicate.png")
+        self._upload_ok(duplicate)
+        record = self.service.get_record(self.case.case_id, duplicate.record_id)
+        record.status = RecordStatus.ANALYZED
+        self.repo.put_record(record)
+
+        with self.assertRaises(ConflictError):
+            self.uploads.confirm_upload(self.case.case_id, duplicate.record_id)
+
+        persisted = self.service.get_record(self.case.case_id, duplicate.record_id)
+        self.assertEqual(persisted.status, RecordStatus.ANALYZED)
+        self.assertIsNone(persisted.sha256)
 
     def test_download_url_after_upload_and_conflict_before(self):
         result = self._presign_am()

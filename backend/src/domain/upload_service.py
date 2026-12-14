@@ -77,9 +77,10 @@ class EvidenceUploadService:
     ) -> DentalRecord:
         record = self._cases.get_record(case_id, record_id)
         expected_sha = request.sha256 if request else None
+        was_successful = record.status in _SUCCESS_STATUSES
 
-        if record.status in _SUCCESS_STATUSES:
-            if expected_sha and record.sha256 and expected_sha != record.sha256:
+        if was_successful and record.sha256 is not None:
+            if expected_sha and expected_sha != record.sha256:
                 raise UnprocessableError(
                     "El SHA-256 declarado no coincide con el de la evidencia ya confirmada."
                 )
@@ -94,12 +95,14 @@ class EvidenceUploadService:
             )
 
         if head.content_length != record.size_bytes:
-            self._fail(record)
+            if not was_successful:
+                self._fail(record)
             raise UnprocessableError(
                 "El tamaño del objeto subido no coincide con el tamaño declarado."
             )
         if head.content_type != record.content_type:
-            self._fail(record)
+            if not was_successful:
+                self._fail(record)
             raise UnprocessableError(
                 "El tipo MIME del objeto subido no coincide con el declarado."
             )
@@ -110,7 +113,8 @@ class EvidenceUploadService:
         computed_sha = digest.hexdigest()
 
         if expected_sha and expected_sha != computed_sha:
-            self._fail(record)
+            if not was_successful:
+                self._fail(record)
             raise UnprocessableError(
                 "El SHA-256 declarado no coincide con el contenido subido."
             )
@@ -121,14 +125,16 @@ class EvidenceUploadService:
                 and other.sha256 == computed_sha
                 and other.status in _SUCCESS_STATUSES
             ):
-                self._fail(record)
+                if not was_successful:
+                    self._fail(record)
                 raise ConflictError(
                     "Ya existe una evidencia con el mismo contenido (SHA-256) en este expediente."
                 )
 
         record.sha256 = computed_sha
         record.size_bytes = head.content_length
-        record.status = RecordStatus.UPLOADED
+        if not was_successful:
+            record.status = RecordStatus.UPLOADED
         record.updated_at = utcnow()
         self._repo.put_record(record)
         return record
