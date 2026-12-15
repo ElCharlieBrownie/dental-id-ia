@@ -63,7 +63,25 @@ export function SimulatedBadge() {
   );
 }
 
+export function AnalysisOriginBadge({ simulated }: { simulated: boolean }) {
+  return (
+    <span className={`badge ${simulated ? "badge-simulated" : "badge-mint"}`}>
+      <FlaskConical aria-hidden="true" size={13} />
+      {simulated ? "SIMULADO" : "BEDROCK"}
+    </span>
+  );
+}
+
 /** DEMO marker for fictitious sample data shown in the interface. */
 export function DemoBadge() {
   return <span className="badge badge-mint">DEMO</span>;
+}
+
+/** Data-origin badge that follows the active mode (never mixes sources). */
+export function ModeBadge({ mode }: { mode: "demo" | "aws" }) {
+  return mode === "demo" ? (
+    <DemoBadge />
+  ) : (
+    <span className="badge badge-mint">AWS</span>
+  );
 }

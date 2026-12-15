@@ -3,10 +3,11 @@ import { DemoBadge } from "./StatusBadge";
 interface HeaderProps {
   title: string;
   context: string;
+  mode: "demo" | "aws";
 }
 
-/** Section header with operator identity (DEMO session, no real auth). */
-export function Header({ title, context }: HeaderProps) {
+/** Section header with operator identity (no real auth in the MVP). */
+export function Header({ title, context, mode }: HeaderProps) {
   return (
     <header className="topbar">
       <div>
@@ -16,12 +17,18 @@ export function Header({ title, context }: HeaderProps) {
       <div className="operator-chip">
         <div className="operator-meta">
           <span className="operator-name">Operador</span>
-          <span className="operator-role">Sesión local de demostración</span>
+          <span className="operator-role">
+            {mode === "demo" ? "Sesión local DEMO" : "Sesión AWS (análisis mock)"}
+          </span>
         </div>
         <span className="operator-avatar" aria-hidden="true">
           OP
         </span>
-        <DemoBadge />
+        {mode === "demo" ? (
+          <DemoBadge />
+        ) : (
+          <span className="badge badge-mint">AWS</span>
+        )}
       </div>
     </header>
   );

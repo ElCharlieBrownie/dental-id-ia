@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
-import { ImagePlus, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ImagePlus, Plus, X } from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
-import { DemoBadge, StatusBadge } from "../components/StatusBadge";
-import { MAX_DEMO_IMAGE_BYTES, type DemoRepository, type DemoState } from "../services/demoRepository";
+import { AnalysisOriginBadge, ModeBadge, StatusBadge } from "../components/StatusBadge";
+import { MAX_DEMO_IMAGE_BYTES, type DemoState } from "../services/demoRepository";
+import type { DataMode, DentalDataRepository } from "../services/dataRepository";
 import type { ToastKind } from "../components/Toasts";
 import type { RecordStatus, RecordType } from "../types";
 
 interface RecordsViewProps {
   state: DemoState;
-  repository: DemoRepository;
-  refresh: () => void;
+  mode: DataMode;
+  repository: DentalDataRepository;
+  refresh: () => Promise<void>;
   notify: (kind: ToastKind, message: string) => void;
   onNavigateCases: () => void;
 }
@@ -21,11 +23,13 @@ function formatBytes(bytes: number): string {
 
 export function RecordsView({
   state,
+  mode,
   repository,
   refresh,
   notify,
   onNavigateCases,
 }: RecordsViewProps) {
+  const demoSuffix = mode === "demo" ? " DEMO" : "";
   const [search, setSearch] = useState("");
   const [caseFilter, setCaseFilter] = useState<string>("ALL");
   const [typeFilter, setTypeFilter] = useState<"ALL" | RecordType>("ALL");
@@ -40,7 +44,54 @@ export function RecordsView({
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [uploadStage, setUploadStage] = useState<"idle" | "hashing" | "registering" | "done">("idle");
+  const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [analysisBusy, setAnalysisBusy] = useState(false);
+  const analysisController = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      analysisController.current?.abort();
+    };
+  }, []);
+
+  async function handleAnalyze() {
+    if (!selectedRecord || analysisBusy) return;
+    const controller = new AbortController();
+    analysisController.current = controller;
+    setAnalysisBusy(true);
+    try {
+      await repository.analyzeRecord(selectedRecord.caseId, selectedRecord.recordId, {
+        signal: controller.signal,
+      });
+      await refresh();
+      notify("success", "Análisis finalizado; revise su estado y la etiqueta SIMULADO del proveedor.");
+    } catch (error) {
+      if ((error as { name?: string }).name !== "AbortError") {
+        notify("error", error instanceof Error ? error.message : "No se pudo consultar el análisis.");
+      }
+    } finally {
+      if (analysisController.current === controller) analysisController.current = null;
+      if (mounted.current) setAnalysisBusy(false);
+    }
+  }
+
+  async function handleDownload() {
+    if (!selectedRecord) return;
+    try {
+      const url = await repository.getEvidenceDownloadUrl(selectedRecord.caseId, selectedRecord.recordId);
+      const link = document.createElement("a");
+      link.href = url;
+      link.rel = "noreferrer";
+      link.target = "_blank";
+      link.click();
+    } catch (error) {
+      notify("error", error instanceof Error ? error.message : "No se pudo obtener la descarga.");
+    }
+  }
 
   const personsForFormCase = useMemo(
     () => state.persons.filter((p) => p.caseId === caseId),
@@ -63,8 +114,15 @@ export function RecordsView({
 
   const selectedRecord =
     state.records.find((r) => r.recordId === selectedRecordId) ?? filteredRecords[0] ?? null;
+  const selectedDetailError = selectedRecord
+    ? state.detailErrors?.find((error) => error.recordId === selectedRecord.recordId)
+    : undefined;
+  const selectedAnalysis = selectedRecord
+    ? state.analyses.find((analysis) => analysis.recordId === selectedRecord.recordId)
+    : undefined;
 
   function handleTypeChange(nextType: RecordType) {
+    setFormError(null);
     setRecordType(nextType);
     if (nextType === "POST_MORTEM") setPersonId("");
   }
@@ -92,16 +150,17 @@ export function RecordsView({
       return;
     }
     if (file.size > MAX_DEMO_IMAGE_BYTES) {
-      setFileError("El archivo DEMO supera el máximo de 10 MB.");
+      setFileError(`El archivo${demoSuffix} supera el máximo de 10 MB.`);
     }
   }
 
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (!caseId) {
-      setFormError("Seleccione un expediente DEMO válido.");
+      setFormError(`Seleccione un expediente${demoSuffix} válido.`);
       return;
     }
     if (fileError) {
@@ -113,6 +172,7 @@ export function RecordsView({
       return;
     }
 
+    setSubmitting(true);
     try {
       setUploadStage("hashing");
       setProgress(35);
@@ -122,23 +182,30 @@ export function RecordsView({
         personId: recordType === "ANTE_MORTEM" ? personId || null : null,
         file: selectedFile,
       });
+      if (!mounted.current) return;
       setUploadStage("registering");
       setProgress(80);
-      refresh();
+      await refresh();
+      if (!mounted.current) return;
       setUploadStage("done");
       setProgress(100);
       setSelectedFile(null);
       setFileInputKey((key) => key + 1);
       notify(
         "success",
-        `Registro DEMO ${recordType === "ANTE_MORTEM" ? "AM" : "PM"} cargado en local: ${created.originalFileName}`,
+        mode === "demo"
+          ? `Registro DEMO ${recordType === "ANTE_MORTEM" ? "AM" : "PM"} cargado en local: ${created.originalFileName}`
+          : `Registro ${recordType === "ANTE_MORTEM" ? "AM" : "PM"} cargado en AWS: ${created.originalFileName}`,
       );
     } catch (error) {
+      if (!mounted.current) return;
       const message = error instanceof Error ? error.message : "No se pudo registrar la evidencia.";
       setFormError(message);
       setUploadStage("idle");
       setProgress(0);
       notify("error", message);
+    } finally {
+      if (mounted.current) setSubmitting(false);
     }
   }
 
@@ -155,7 +222,7 @@ export function RecordsView({
         <section aria-labelledby="records-list-title">
           <div className="section-heading">
             <h2 id="records-list-title">Registros asociados</h2>
-            <DemoBadge />
+            <ModeBadge mode={mode} />
           </div>
 
           <div className="toolbar">
@@ -221,14 +288,18 @@ export function RecordsView({
           {state.records.length === 0 ? (
             <EmptyState
               icon={ImagePlus}
-              title="Sin registros DEMO"
-              description="Todavía no hay evidencias DEMO en este navegador. Registre la primera con el formulario de metadatos (sin subir ninguna imagen)."
+              title={mode === "demo" ? "Sin registros DEMO" : "Sin registros en AWS"}
+              description={
+                mode === "demo"
+                  ? "Todavía no hay evidencias DEMO en este navegador. Registre la primera con el formulario de metadatos (sin subir ninguna imagen)."
+                  : "Todavía no hay evidencias en el backend AWS. Registre la primera desde el formulario de subida directa a S3."
+              }
             />
           ) : filteredRecords.length === 0 ? (
             <EmptyState
               icon={ImagePlus}
               title="Sin coincidencias"
-              description="Ningún registro DEMO coincide con los filtros aplicados."
+              description={`Ningún registro${demoSuffix} coincide con los filtros aplicados.`}
             >
               <button type="button" className="btn btn-secondary" onClick={clearFilters}>
                 Limpiar filtros
@@ -301,7 +372,7 @@ export function RecordsView({
           <section className="card" aria-labelledby="record-detail-title" style={{ marginTop: 16 }}>
             <div className="section-heading">
               <h3 id="record-detail-title">Detalle del registro seleccionado</h3>
-              <DemoBadge />
+              <ModeBadge mode={mode} />
             </div>
             <dl className="detail-grid">
               <div>
@@ -344,6 +415,50 @@ export function RecordsView({
                 </dd>
               </div>
             </dl>
+            {mode === "aws" ? (
+              <>
+              <p className={selectedDetailError ? "form-error-summary" : "muted"} role={selectedDetailError ? "alert" : undefined}>
+                {selectedDetailError
+                  ? `No se pudo consultar el detalle del análisis: ${selectedDetailError.message}${
+                      selectedAnalysis?.possiblyStale
+                        ? ` Se conserva el último análisis conocido (${selectedAnalysis.status}), posiblemente desactualizado.`
+                        : ""
+                    }`
+                  : selectedAnalysis
+                    ? <>
+                        Estado del análisis: {selectedAnalysis.status} ·{" "}
+                        <AnalysisOriginBadge simulated={selectedAnalysis.simulated} /> · Modelo:{" "}
+                        {selectedAnalysis.modelId ?? "sin modelo registrado"} · Prompt:{" "}
+                        {selectedAnalysis.promptVersion ?? "—"}{
+                        selectedAnalysis.possiblyStale ? " (posiblemente desactualizado)" : ""
+                      }.
+                      </>
+                    : "No hay un análisis asociado a este registro."}
+              </p>
+              <div className="form-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => void handleDownload()}>
+                  Descargar original
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={analysisBusy || !["UPLOADED", "FAILED", "NOT_ASSESSABLE"].includes(selectedRecord.status)}
+                  aria-busy={analysisBusy}
+                  onClick={() => void handleAnalyze()}
+                >
+                  {analysisBusy ? "Procesando análisis…" : "Analizar evidencia (mock)"}
+                </button>
+                {analysisBusy ? (
+                  <button type="button" className="btn btn-secondary" onClick={() => analysisController.current?.abort()}>
+                    Cancelar consulta
+                  </button>
+                ) : null}
+              </div>
+              <p className="field-hint">
+                El backend desplegado usa un proveedor MOCK: cualquier resultado está SIMULADO y no representa un análisis real de la imagen.
+              </p>
+              </>
+            ) : null}
           </section>
         ) : null}
       </div>
@@ -351,30 +466,30 @@ export function RecordsView({
       <div>
         <section className="card" aria-labelledby="create-record-title">
           <div className="section-heading">
-            <h3 id="create-record-title">Asociar registro DEMO</h3>
-            <DemoBadge />
+            <h3 id="create-record-title">Asociar registro{demoSuffix}</h3>
+            <ModeBadge mode={mode} />
           </div>
           <p className="muted">
-            Carga local DEMO: el archivo elegido no sale de este navegador; se validan formato y
-            tamaño, se calcula el SHA-256 y solo se guardan metadatos. La subida real a S3
-            (backend ya preparado con adaptador *mock*) llegará tras un despliegue autorizado.
+            {mode === "demo"
+              ? "Carga local DEMO: el archivo elegido no sale de este navegador; se validan formato y tamaño, se calcula el SHA-256 y solo se guardan metadatos."
+              : "Subida directa al bucket S3 mediante URL prefirmada del backend; el análisis posterior usa el modo mock del servidor (SIMULADO)."}
           </p>
 
           {state.cases.length === 0 ? (
             <EmptyState
               icon={ImagePlus}
-              title="Sin expedientes DEMO"
-              description="Primero cree un expediente DEMO para poder asociarle registros."
+              title={`Sin expedientes${demoSuffix}`}
+              description={`Primero cree un expediente${demoSuffix} para poder asociarle registros.`}
             >
               <button type="button" className="btn btn-primary" onClick={onNavigateCases}>
                 Ir a Casos
               </button>
             </EmptyState>
           ) : (
-            <form aria-label="Asociar registro DEMO" onSubmit={handleCreate} noValidate>
+            <form aria-label={`Asociar registro${demoSuffix}`} onSubmit={handleCreate} noValidate>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="record-case">Expediente (DEMO)</label>
+                  <label htmlFor="record-case">Expediente ({mode === "demo" ? "DEMO" : "AWS"})</label>
                   <select
                     id="record-case"
                     className="select-input"
@@ -382,6 +497,7 @@ export function RecordsView({
                     onChange={(e) => {
                       setCaseId(e.target.value);
                       setPersonId("");
+                      setFormError(null);
                     }}
                   >
                     {state.cases.map((c) => (
@@ -428,7 +544,9 @@ export function RecordsView({
                   </span>
                 </div>
                 <div className="field">
-                  <label htmlFor="record-file">Archivo de imagen (DEMO local)</label>
+                  <label htmlFor="record-file">
+                    Archivo de imagen ({mode === "demo" ? "DEMO local" : "directo a S3"})
+                  </label>
                   <input
                     key={fileInputKey}
                     id="record-file"
@@ -437,9 +555,8 @@ export function RecordsView({
                     accept="image/jpeg,image/png"
                     onChange={handleFileChange}
                   />
-                  <span className="field-hint">
-                    JPEG/PNG hasta 10 MB. El archivo no sale de este navegador: solo se calculan
-                    metadatos y SHA-256 en local.
+                   <span className="field-hint">
+                    JPEG/PNG hasta 10 MB. DEMO conserva solo metadatos; API carga el original directamente a S3.
                   </span>
                   {selectedFile ? (
                     <span className="field-hint">
@@ -458,7 +575,7 @@ export function RecordsView({
                     <div
                       className="progress-track"
                       role="progressbar"
-                      aria-label="Progreso de la carga local DEMO"
+                      aria-label={mode === "demo" ? "Progreso de la carga local DEMO" : "Progreso de la subida a S3"}
                       aria-valuenow={progress}
                       aria-valuemin={0}
                       aria-valuemax={100}
@@ -468,9 +585,12 @@ export function RecordsView({
                     <span className="field-hint">
                       {uploadStage === "hashing" &&
                         "Calculando SHA-256 en este navegador…"}
-                      {uploadStage === "registering" && "Registrando metadatos DEMO…"}
+                      {uploadStage === "registering" &&
+                        (mode === "demo" ? "Registrando metadatos DEMO…" : "Confirmando la subida en AWS…")}
                       {uploadStage === "done" &&
-                        "Registro local completado (sin S3). Revise la tabla de registros."}
+                        (mode === "demo"
+                          ? "Registro local completado (sin S3). Revise la tabla de registros."
+                          : "Subida a S3 confirmada. Revise la tabla de registros.")}
                     </span>
                   </div>
                 ) : null}
@@ -478,11 +598,24 @@ export function RecordsView({
               {formError ? (
                 <p className="form-error-summary" role="alert">
                   {formError}
+                  <button
+                    type="button"
+                    className="form-error-dismiss"
+                    aria-label="Cerrar mensaje de error"
+                    onClick={() => setFormError(null)}
+                  >
+                    <X aria-hidden="true" size={14} />
+                  </button>
                 </p>
               ) : null}
               <div className="form-actions">
-                <button type="submit" className="btn btn-primary">
-                  <Plus aria-hidden="true" size={16} /> Registrar evidencia DEMO
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitting}
+                  aria-busy={submitting}
+                >
+                  <Plus aria-hidden="true" size={16} /> Registrar evidencia{demoSuffix}
                 </button>
               </div>
             </form>

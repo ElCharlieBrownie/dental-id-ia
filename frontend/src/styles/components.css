@@ -599,6 +599,33 @@
   border: 1.6px solid;
 }
 
+.toast-dismiss {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+
+.input[aria-invalid="true"],
+.select-input[aria-invalid="true"],
+.textarea-input[aria-invalid="true"] {
+  border-color: #b32626;
+  box-shadow: 0 0 0 2px rgb(179 38 38 / 15%);
+}
+
+.form-error-dismiss {
+  float: right;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+
 @media print {
   .sidebar,
   .topbar,

@@ -9,12 +9,20 @@ import type { ApiErrorBody } from "../types";
 export class ApiClientError extends Error {
   readonly code: string;
   readonly status: number;
+  /** Optional field-level details from the API error envelope. */
+  readonly details?: Array<{ field: string; message: string }>;
 
-  constructor(code: string, message: string, status: number) {
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    details?: Array<{ field: string; message: string }>,
+  ) {
     super(message);
     this.name = "ApiClientError";
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -40,16 +48,20 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   if (!response.ok) {
     let code = "HTTP_ERROR";
     let message = `La API respondió ${response.status}.`;
+    let details: Array<{ field: string; message: string }> | undefined;
     try {
-      const body = (await response.json()) as ApiErrorBody;
+      const body = (await response.json()) as ApiErrorBody & {
+        error?: { code: string; message: string; details?: Array<{ field: string; message: string }> };
+      };
       if (body.error) {
         code = body.error.code;
         message = body.error.message;
+        details = body.error.details;
       }
     } catch {
       // Non-JSON error body: keep the generic message above.
     }
-    throw new ApiClientError(code, message, response.status);
+    throw new ApiClientError(code, message, response.status, details);
   }
 
   return (await response.json()) as T;

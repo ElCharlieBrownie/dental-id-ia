@@ -35,6 +35,8 @@ export interface DemoState {
   comparisons: Comparison[];
   /** Specialist notes (separate from automatic results). */
   annotations: SpecialistAnnotation[];
+  /** AWS details that could not be fetched; absent means no partial-load warning. */
+  detailErrors?: Array<{ recordId: string; message: string }>;
 }
 
 export interface DemoStorage {
@@ -594,7 +596,7 @@ export class DemoRepository {
   }
 }
 
-function resolveImageContentType(
+export function resolveImageContentType(
   file: File,
 ): "image/jpeg" | "image/png" {
   const byExtension = (name: string): "image/jpeg" | "image/png" | null => {
@@ -615,7 +617,7 @@ function resolveImageContentType(
   return fromExtension;
 }
 
-async function computeFileSha256(file: File): Promise<string> {
+export async function computeFileSha256(file: File): Promise<string> {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) throw new Error("WebCrypto no disponible en este contexto.");
   const digest = await subtle.digest("SHA-256", await file.arrayBuffer());

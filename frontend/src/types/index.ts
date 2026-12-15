@@ -59,7 +59,7 @@ export interface Analysis {
   /** Owning case (mirrors the Pydantic AnalysisRecord contract). */
   caseId: string;
   status: AnalysisStatus;
-  /** True only for SIMULADO (mock) results — never for real AI output. */
+  /** True for mock-only analysis; false means BEDROCK model output. */
   simulated: boolean;
   modelId?: string;
   promptVersion?: string;
@@ -68,6 +68,8 @@ export interface Analysis {
   findings: DentalFinding[];
   createdAt: string;
   completedAt?: string;
+  /** Last known result retained after its latest detail request failed. */
+  possiblyStale?: boolean;
 }
 
 export type CharacteristicComparisonStatus =

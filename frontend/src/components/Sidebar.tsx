@@ -14,9 +14,12 @@ export const NAV_ITEMS: ReadonlyArray<{ id: ConsoleView; label: string; icon: Lu
 interface SidebarProps {
   view: ConsoleView;
   onNavigate: (view: ConsoleView) => void;
+  mode: "demo" | "aws";
+  onModeChange: (mode: "demo" | "aws") => void;
+  apiConfigured?: boolean;
 }
 
-export function Sidebar({ view, onNavigate }: SidebarProps) {
+export function Sidebar({ view, onNavigate, mode, onModeChange, apiConfigured }: SidebarProps) {
   return (
     <aside className="sidebar">
       <BrandWordmark />
@@ -42,6 +45,32 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
       </nav>
 
       <div className="sidebar-footer">
+        <div className="side-card" role="group" aria-label="Modo de datos">
+          <h3>Modo de datos</h3>
+          <div className="mode-toggle">
+            <button
+              type="button"
+              className={mode === "demo" ? "mode-button active" : "mode-button"}
+              aria-pressed={mode === "demo"}
+              onClick={() => onModeChange("demo")}
+            >
+              DEMO
+            </button>
+            <button
+              type="button"
+              className={mode === "aws" ? "mode-button active" : "mode-button"}
+              aria-pressed={mode === "aws"}
+              onClick={() => onModeChange("aws")}
+            >
+              AWS
+            </button>
+          </div>
+          <p>
+            {mode === "demo"
+              ? "Datos locales en este navegador (localStorage)."
+              : "Backend desplegado en AWS (us-east-2, análisis mock SIMULADO)."}
+          </p>
+        </div>
         <div className="side-card">
           <h3>
             <FlaskConical aria-hidden="true" size={16} /> Modo simulado
@@ -51,7 +80,13 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
             reales de IA.
           </p>
         </div>
-        <span className="side-env">Entorno local · us-east-2 · sin conexión AWS todavía</span>
+        <span className="side-env">
+          {mode === "demo"
+            ? "Entorno local · sin conexión AWS"
+            : apiConfigured
+              ? "Backend AWS · us-east-2 · API configurada"
+              : "Backend AWS · falta VITE_API_BASE_URL"}
+        </span>
       </div>
     </aside>
   );

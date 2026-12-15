@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -8,22 +8,24 @@ import {
   NotebookPen,
   Play,
   Trash2,
+  X,
 } from "lucide-react";
 import { EmptyState } from "../components/EmptyState";
 import { OdontogramLegend, OdontogramPanel } from "../components/OdontogramChart";
 import type { ConfirmRequest } from "../components/ConfirmDialog";
-import { DemoBadge, SimulatedBadge, StatusBadge } from "../components/StatusBadge";
-import { compareDemoFindings } from "../services/comparisonEngine";
+import { ModeBadge, StatusBadge } from "../components/StatusBadge";
+import type { DataMode, DentalDataRepository } from "../services/dataRepository";
 import { formatFdiLabel } from "../services/fdiCatalog";
 import { PDF_GENERATOR_VERSION, generateComparisonReportPdf } from "../services/reportPdf";
-import type { DemoRepository, DemoState } from "../services/demoRepository";
+import type { DemoState } from "../services/demoRepository";
 import type { ToastKind } from "../components/Toasts";
-import type { Comparison, ComparisonStatus } from "../types";
+import type { Comparison, ComparisonStatus, DentalRecord, RecordType } from "../types";
 
 interface ComparisonViewProps {
   state: DemoState;
-  repository: DemoRepository;
-  refresh: () => void;
+  mode: DataMode;
+  repository: DentalDataRepository;
+  refresh: () => Promise<void>;
   notify: (kind: ToastKind, message: string) => void;
   onNavigateCases: () => void;
   onRequestConfirm: (request: ConfirmRequest) => void;
@@ -52,6 +54,26 @@ function latestCompletedAnalysis(state: DemoState, recordId: string) {
 }
 
 /**
+ * Eligibility for comparison (T-10.2): same case, expected side type,
+ * record ANALYZED and a COMPLETED analysis available. The backend
+ * re-validates every condition; this only drives the selectors.
+ */
+function isEligibleRecord(
+  state: DemoState,
+  record: DentalRecord,
+  caseId: string,
+  recordType: RecordType,
+): boolean {
+  return (
+    !(state.detailErrors ?? []).some((error) => error.recordId === record.recordId) &&
+    record.caseId === caseId &&
+    record.recordType === recordType &&
+    record.status === "ANALYZED" &&
+    latestCompletedAnalysis(state, record.recordId) != null
+  );
+}
+
+/**
  * Functional DEMO comparison + specialist review (T-07/T-08/T-09):
  * an explicitly selected AM/PM pair from the same case, compared
  * locally with the deterministic mirror engine, reviewable by tooth
@@ -60,6 +82,7 @@ function latestCompletedAnalysis(state: DemoState, recordId: string) {
  */
 export function ComparisonView({
   state,
+  mode,
   repository,
   refresh,
   notify,
@@ -98,13 +121,31 @@ export function ComparisonView({
   }, [expandedFdi]);
 
   const amRecords = useMemo(
-    () => state.records.filter((r) => r.caseId === caseId && r.recordType === "ANTE_MORTEM"),
-    [state.records, caseId],
+    () => state.records.filter((r) => isEligibleRecord(state, r, caseId, "ANTE_MORTEM")),
+    [state, caseId],
   );
   const pmRecords = useMemo(
-    () => state.records.filter((r) => r.caseId === caseId && r.recordType === "POST_MORTEM"),
-    [state.records, caseId],
+    () => state.records.filter((r) => isEligibleRecord(state, r, caseId, "POST_MORTEM")),
+    [state, caseId],
   );
+
+  // If the case list arrives after first render, default to the first case.
+  useEffect(() => {
+    if (!caseId && state.cases.length > 0) {
+      setCaseId(state.cases[0].caseId);
+    }
+  }, [caseId, state.cases]);
+
+  // A selection stops being valid whenever its record leaves the eligible
+  // set (status change after a refresh, analysis superseded, case switch).
+  useEffect(() => {
+    if (amRecordId && !amRecords.some((r) => r.recordId === amRecordId)) {
+      setAmRecordId("");
+    }
+    if (pmRecordId && !pmRecords.some((r) => r.recordId === pmRecordId)) {
+      setPmRecordId("");
+    }
+  }, [amRecords, pmRecords, amRecordId, pmRecordId]);
   const caseComparisons = useMemo(
     () => state.comparisons.filter((c) => c.caseId === caseId),
     [state.comparisons, caseId],
@@ -141,47 +182,66 @@ export function ComparisonView({
     );
   }
 
-  function handleRun(event: React.FormEvent) {
+  const [running, setRunning] = useState(false);
+  const [savingAnnotation, setSavingAnnotation] = useState(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function handleRun(event: React.FormEvent) {
     event.preventDefault();
+    if (running) return;
     setFormError(null);
 
     if (!caseId) {
-      setFormError("Seleccione un expediente DEMO.");
+      setFormError(mode === "demo" ? "Seleccione un expediente DEMO." : "Seleccione un expediente.");
       return;
     }
     if (!amRecordId || !pmRecordId) {
       setFormError("Seleccione explícitamente un registro AM y un registro PM del expediente.");
       return;
     }
+    if (!amRecords.some((r) => r.recordId === amRecordId)) {
+      setFormError(
+        "El registro AM seleccionado ya no es elegible: requiere estado ANALYZED y análisis válido.",
+      );
+      return;
+    }
+    if (!pmRecords.some((r) => r.recordId === pmRecordId)) {
+      setFormError(
+        "El registro PM seleccionado ya no es elegible: requiere estado ANALYZED y análisis válido.",
+      );
+      return;
+    }
     if (amRecordId === pmRecordId) {
       setFormError("Los registros AM y PM deben ser distintos.");
       return;
     }
-    const amAnalysis = latestCompletedAnalysis(state, amRecordId);
-    const pmAnalysis = latestCompletedAnalysis(state, pmRecordId);
-    if (!amAnalysis || !pmAnalysis) {
+
+    setRunning(true);
+    try {
+      // DEMO: local mirror engine. AWS: server-side deterministic engine.
+      const comparison = await repository.createComparison(caseId, amRecordId, pmRecordId);
+      if (!mounted.current) return;
+      await refresh();
+      if (!mounted.current) return;
+      setResult(comparison);
+      setExpandedFdi(null);
+      notify("success", "Comparación ejecutada (determinista, sin IA).");
+    } catch (error) {
+      if (!mounted.current) return;
       const message =
-        "Ambos registros requieren un análisis COMPLETED DEMO para compararse. " +
-        "En esta fase solo los registros semilla de DEMO-CASO-001 tienen análisis simulado.";
+        error instanceof Error
+          ? error.message
+          : "No se pudo ejecutar la comparación.";
       setFormError(message);
       notify("error", message);
-      return;
+    } finally {
+      if (mounted.current) setRunning(false);
     }
-
-    const comparison = compareDemoFindings({
-      caseId,
-      anteMortemRecordId: amRecordId,
-      postMortemRecordId: pmRecordId,
-      amAnalysisId: amAnalysis.analysisId,
-      pmAnalysisId: pmAnalysis.analysisId,
-      amFindings: amAnalysis.findings,
-      pmFindings: pmAnalysis.findings,
-    });
-    repository.saveComparison(comparison);
-    refresh();
-    setResult(comparison);
-    setExpandedFdi(null);
-    notify("success", "Comparación DEMO ejecutada (determinista, sin IA).");
   }
 
   function handleSelectTooth(fdiCode: string) {
@@ -191,7 +251,7 @@ export function ComparisonView({
     setExpandedFdi(fdiCode);
   }
 
-  function handleDownloadPdf(comparison: Comparison) {
+  async function handleDownloadPdf(comparison: Comparison) {
     const caseFile = state.cases.find((c) => c.caseId === comparison.caseId);
     const amRecord = state.records.find((r) => r.recordId === comparison.anteMortemRecordId);
     const pmRecord = state.records.find((r) => r.recordId === comparison.postMortemRecordId);
@@ -210,8 +270,8 @@ export function ComparisonView({
     anchor.click();
     URL.revokeObjectURL(url);
     const generatedAt = new Date().toISOString();
-    repository.markReportGenerated(comparison.comparisonId, generatedAt);
-    refresh();
+    await repository.markReportGenerated(comparison.comparisonId, generatedAt);
+    await refresh();
     if (result?.comparisonId === comparison.comparisonId) {
       setResult({
         ...comparison,
@@ -219,22 +279,43 @@ export function ComparisonView({
         reportGeneratorVersion: PDF_GENERATOR_VERSION,
       });
     }
-    notify("success", "Informe PDF DEMO descargado.");
+    notify(
+      "success",
+      mode === "demo"
+        ? "Informe PDF DEMO descargado."
+        : "PDF local SIMULADO descargado; no es un informe pericial validado ni se guarda en el backend.",
+    );
   }
 
-  function handleAddAnnotation(fdiCode: string | null) {
-    if (!result) return;
+  async function handleLoadComparison(comparison: Comparison) {
+    if (mode === "demo") {
+      setResult(comparison);
+      setExpandedFdi(null);
+      return;
+    }
+    try {
+      const persisted = await repository.getComparison(comparison.caseId ?? caseId, comparison.comparisonId);
+      setResult(persisted);
+      setExpandedFdi(null);
+    } catch (error) {
+      notify("error", error instanceof Error ? error.message : "No se pudo consultar la comparación.");
+    }
+  }
+
+  async function handleAddAnnotation(fdiCode: string | null) {
+    if (!result || savingAnnotation) return;
     setAnnotationError(null);
     const text = fdiCode === null ? generalNoteText : toothNoteText;
+    setSavingAnnotation(true);
     try {
-      repository.addAnnotation({
+      await repository.addAnnotation({
         comparisonId: result.comparisonId,
         caseId,
         fdiCode,
         text,
         authorRef,
       });
-      refresh();
+      await refresh();
       if (fdiCode === null) setGeneralNoteText("");
       else setToothNoteText("");
       notify("success", "Anotación del revisor guardada (no modifica el resultado automático).");
@@ -242,6 +323,8 @@ export function ComparisonView({
       const message = error instanceof Error ? error.message : "No se pudo guardar la anotación.";
       setAnnotationError(message);
       notify("error", message);
+    } finally {
+      setSavingAnnotation(false);
     }
   }
 
@@ -251,16 +334,18 @@ export function ComparisonView({
       message: `Se eliminará esta anotación del revisor: «${preview}». No afecta al resultado automático de la comparación.`,
       confirmLabel: "Eliminar anotación",
       onConfirm: () => {
-        try {
-          repository.deleteAnnotation(annotationId);
-          refresh();
-          notify("success", "Anotación DEMO eliminada.");
+        void (async () => {
+          try {
+            await repository.deleteAnnotation(annotationId);
+            await refresh();
+            notify("success", "Anotación DEMO eliminada.");
         } catch (error) {
           notify(
             "error",
             error instanceof Error ? error.message : "No se pudo eliminar la anotación.",
           );
-        }
+          }
+        })();
       },
     });
   }
@@ -294,8 +379,12 @@ export function ComparisonView({
     return (
       <EmptyState
         icon={FileText}
-        title="Sin expedientes DEMO para comparar"
-        description="Cree primero un expediente DEMO y asócile registros. La comparación requiere un par AM/PM del mismo expediente con análisis válido."
+        title={mode === "demo" ? "Sin expedientes DEMO para comparar" : "Sin expedientes en AWS para comparar"}
+        description={
+          mode === "demo"
+            ? "Cree primero un expediente DEMO y asócile registros. La comparación requiere un par AM/PM del mismo expediente con análisis válido."
+            : "Cree primero un expediente en AWS y asócile registros. La comparación requiere un par AM/PM del mismo expediente con análisis válido."
+        }
       >
         <button type="button" className="btn btn-primary" onClick={onNavigateCases}>
           Ir a Casos
@@ -309,18 +398,25 @@ export function ComparisonView({
       <section className="card" aria-labelledby="compare-form-title">
         <div className="section-heading">
           <h3 id="compare-form-title">Comparar par AM/PM seleccionado</h3>
-          <DemoBadge />
-          <SimulatedBadge />
+          <ModeBadge mode={mode} />
         </div>
         <p className="muted">
-          Motor determinista local: sin IA, sin búsqueda de candidatos y sin conclusiones de
-          identidad. El especialista elige ambos registros del mismo expediente.
+          {mode === "aws"
+            ? "Motor determinista en el servidor (AWS): sin IA, sin búsqueda de candidatos y sin "
+            : "Motor determinista local: sin IA, sin búsqueda de candidatos y sin "}
+          conclusiones de identidad. El especialista elige ambos registros del mismo expediente.
         </p>
 
-        <form aria-label="Comparar registros DEMO" onSubmit={handleRun} noValidate>
+        <form
+          aria-label={mode === "demo" ? "Comparar registros DEMO" : "Comparar registros"}
+          onSubmit={handleRun}
+          noValidate
+        >
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="compare-case">Expediente (DEMO)</label>
+              <label htmlFor="compare-case">
+                Expediente ({mode === "demo" ? "DEMO" : "AWS"})
+              </label>
               <select
                 id="compare-case"
                 className="select-input"
@@ -335,7 +431,9 @@ export function ComparisonView({
               </select>
             </div>
             <div className="field">
-              <label htmlFor="compare-am">Registro ante mortem (DEMO)</label>
+              <label htmlFor="compare-am">
+                Registro ante mortem ({mode === "demo" ? "DEMO" : "AWS"})
+              </label>
               <select
                 id="compare-am"
                 className="select-input"
@@ -350,11 +448,15 @@ export function ComparisonView({
                 ))}
               </select>
               {amRecords.length === 0 ? (
-                <span className="field-hint">Sin registros AM en este expediente.</span>
+                <span className="field-hint">
+                  No hay evidencias analizadas disponibles para este expediente.
+                </span>
               ) : null}
             </div>
             <div className="field">
-              <label htmlFor="compare-pm">Registro post mortem (DEMO)</label>
+              <label htmlFor="compare-pm">
+                Registro post mortem ({mode === "demo" ? "DEMO" : "AWS"})
+              </label>
               <select
                 id="compare-pm"
                 className="select-input"
@@ -369,7 +471,9 @@ export function ComparisonView({
                 ))}
               </select>
               {pmRecords.length === 0 ? (
-                <span className="field-hint">Sin registros PM en este expediente.</span>
+                <span className="field-hint">
+                  No hay evidencias analizadas disponibles para este expediente.
+                </span>
               ) : null}
             </div>
           </div>
@@ -377,12 +481,26 @@ export function ComparisonView({
           {formError ? (
             <p className="form-error-summary" role="alert">
               {formError}
+              <button
+                type="button"
+                className="form-error-dismiss"
+                aria-label="Cerrar mensaje de error"
+                onClick={() => setFormError(null)}
+              >
+                <X aria-hidden="true" size={14} />
+              </button>
             </p>
           ) : null}
 
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary">
-              <Play aria-hidden="true" size={16} /> Ejecutar comparación DEMO
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={running || !amRecordId || !pmRecordId}
+              aria-busy={running}
+            >
+              <Play aria-hidden="true" size={16} />{" "}
+              {mode === "aws" ? "Ejecutar comparación AWS" : "Ejecutar comparación DEMO"}
             </button>
           </div>
         </form>
@@ -393,8 +511,7 @@ export function ComparisonView({
           <h2 id="odontograms-title" style={{ margin: 0 }}>
             Odontogramas AM/PM
           </h2>
-          <DemoBadge />
-          <SimulatedBadge />
+          <ModeBadge mode={mode} />
         </div>
         <p className="muted">
           Cada odontograma muestra solo los hallazgos registrados en su propia fuente
@@ -518,12 +635,11 @@ export function ComparisonView({
         <section className="card" aria-labelledby="past-comparisons-title">
           <div className="section-heading">
             <h3 id="past-comparisons-title">Historial de comparaciones e informes</h3>
-            <DemoBadge />
+            <ModeBadge mode={mode} />
           </div>
           <p className="muted">
-            Los informes de versiones anteriores del generador se marcan sin fecha y deben
-            regenerarse. Si un PDF ya fue descargado en este equipo, la aplicación no puede
-            borrarlo: esta limpieza solo afecta al historial DEMO guardado en el navegador.
+            Las comparaciones mostradas proceden del backend. Los PDF son generados localmente
+            por el navegador, no se almacenan en el backend y no constituyen informes periciales validados.
           </p>
           <div className="table-wrap">
             <table className="data-table">
@@ -554,10 +670,7 @@ export function ComparisonView({
                         <button
                           type="button"
                           className="btn btn-secondary btn-small"
-                          onClick={() => {
-                            setResult(comparison);
-                            setExpandedFdi(null);
-                          }}
+                           onClick={() => void handleLoadComparison(comparison)}
                         >
                           Ver resultado
                         </button>
@@ -583,15 +696,15 @@ export function ComparisonView({
         <section aria-labelledby="comparison-result-title">
           <div className="section-heading">
             <h2 id="comparison-result-title">Resultado de la comparación</h2>
-            <DemoBadge />
-            <SimulatedBadge />
+            <ModeBadge mode={mode} />
             <button
               type="button"
               className="btn btn-primary btn-small"
               style={{ marginLeft: "auto" }}
               onClick={() => handleDownloadPdf(result)}
             >
-              <Download aria-hidden="true" size={15} /> Descargar informe PDF (DEMO)
+              <Download aria-hidden="true" size={15} />{" "}
+              {mode === "demo" ? "Descargar informe PDF (DEMO)" : "Descargar PDF local (SIMULADO)"}
             </button>
           </div>
 
@@ -640,6 +753,8 @@ export function ComparisonView({
               automático.
             </p>
             {renderAnnotations(result, null)}
+            {mode === "demo" ? (
+              <>
             <div className="form-grid">
               <div className="field">
                 <label htmlFor="general-annotation">Anotación general</label>
@@ -672,11 +787,20 @@ export function ComparisonView({
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={savingAnnotation}
+                aria-busy={savingAnnotation}
                 onClick={() => handleAddAnnotation(null)}
               >
                 Guardar anotación general
               </button>
             </div>
+              </>
+            ) : (
+              <p className="muted">
+                Las anotaciones del revisor solo están disponibles en modo DEMO (la API AWS no
+                expone un endpoint de anotaciones).
+              </p>
+            )}
           </div>
 
           <div className="toolbar" style={{ marginTop: 16 }}>
@@ -810,6 +934,7 @@ export function ComparisonView({
 
                             <h4>Anotaciones del revisor para esta pieza</h4>
                             {renderAnnotations(result, tooth.fdiCode)}
+                            {mode === "demo" ? (
                             <div className="form-grid">
                               <div className="field">
                                 <label htmlFor={`annotation-${tooth.fdiCode}`}>
@@ -825,6 +950,11 @@ export function ComparisonView({
                                 />
                               </div>
                             </div>
+                            ) : (
+                              <p className="muted">
+                                Las anotaciones del revisor solo están disponibles en modo DEMO.
+                              </p>
+                            )}
                             <div className="form-actions" style={{ justifyContent: "space-between" }}>
                               <span style={{ display: "flex", gap: 8 }}>
                                 <button
@@ -853,13 +983,17 @@ export function ComparisonView({
                                   Siguiente <ChevronRight aria-hidden="true" size={15} />
                                 </button>
                               </span>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-small"
-                                onClick={() => handleAddAnnotation(tooth.fdiCode)}
-                              >
-                                <NotebookPen aria-hidden="true" size={14} /> Guardar anotación
-                              </button>
+                              {mode === "demo" ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-small"
+                                  disabled={savingAnnotation}
+                                  aria-busy={savingAnnotation}
+                                  onClick={() => handleAddAnnotation(tooth.fdiCode)}
+                                >
+                                  <NotebookPen aria-hidden="true" size={14} /> Guardar anotación
+                                </button>
+                              ) : null}
                             </div>
                           </td>
                         </tr>

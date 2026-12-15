@@ -2,12 +2,13 @@ import { useState } from "react";
 import { FolderOpen, ImagePlus, Info, Play, RotateCcw, ScanLine, UserRound } from "lucide-react";
 import type { ConsoleView } from "../components/Sidebar";
 import { StatCard } from "../components/StatCard";
-import { DemoBadge, StatusBadge } from "../components/StatusBadge";
+import { ModeBadge, StatusBadge } from "../components/StatusBadge";
 import { EmptyState } from "../components/EmptyState";
 import type { DemoState } from "../services/demoRepository";
 
 interface DashboardViewProps {
   state: DemoState;
+  mode: "demo" | "aws";
   onResetDemo: () => void;
   onNavigateCases: () => void;
   onNavigateSection: (view: ConsoleView) => void;
@@ -16,6 +17,7 @@ interface DashboardViewProps {
 /** Panel general with live DEMO-repository data (no backend yet). */
 export function DashboardView({
   state,
+  mode,
   onResetDemo,
   onNavigateCases,
   onNavigateSection,
@@ -33,18 +35,29 @@ export function DashboardView({
       <div className="demo-strip" role="note">
         <Info aria-hidden="true" size={16} />
         <span>
-          Datos <strong>ficticios de demostración (DEMO / SIMULADO)</strong> guardados solo en este
-          navegador. Sin pacientes reales y sin conexión con el backend todavía.
+          {mode === "demo" ? (
+            <>
+              Datos <strong>ficticios de demostración (DEMO / SIMULADO)</strong> guardados solo en
+              este navegador. Sin pacientes reales y sin conexión con el backend todavía.
+            </>
+          ) : (
+            <>
+              Datos <strong>del backend AWS</strong> (us-east-2), sin datos reales de pacientes.
+              Cada análisis muestra su procedencia y modelo registrados.
+            </>
+          )}
         </span>
-        <DemoBadge />
-        <button
-          type="button"
-          className="btn btn-secondary btn-small"
-          onClick={onResetDemo}
-          style={{ marginLeft: "auto" }}
-        >
-          <RotateCcw aria-hidden="true" size={14} /> Restaurar datos DEMO…
-        </button>
+        <ModeBadge mode={mode} />
+        {mode === "demo" ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-small"
+            onClick={onResetDemo}
+            style={{ marginLeft: "auto" }}
+          >
+            <RotateCcw aria-hidden="true" size={14} /> Restaurar datos DEMO…
+          </button>
+        ) : null}
       </div>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -74,9 +87,9 @@ export function DashboardView({
       <section className="stats-grid" aria-label="Indicadores DEMO">
         <StatCard
           icon={FolderOpen}
-          label="Expedientes DEMO"
+          label={mode === "demo" ? "Expedientes DEMO" : "Expedientes (AWS)"}
           value={String(state.cases.length)}
-          hint="Creados en este navegador"
+          hint={mode === "demo" ? "Creados en este navegador" : "Desde el backend AWS"}
         />
         <StatCard
           icon={ImagePlus}
@@ -88,27 +101,31 @@ export function DashboardView({
           icon={UserRound}
           label="Personas AM asociadas"
           value={String(state.persons.length)}
-          hint="Referencias ficticias DEMO"
+          hint={mode === "demo" ? "Referencias ficticias DEMO" : "Referencias opacas (sin datos reales)"}
         />
         <StatCard
           icon={ScanLine}
           label="Registros analizados (demo)"
           value={String(analyzedCount)}
-          hint="Semilla DEMO · sin IA en esta fase"
+          hint={mode === "demo" ? "Semilla DEMO · sin IA en esta fase" : "Modo mock del servidor · sin Bedrock"}
         />
       </section>
 
       <section aria-labelledby="dashboard-cases-title">
         <div className="section-heading">
           <h2 id="dashboard-cases-title">Expedientes</h2>
-          <DemoBadge />
+          <ModeBadge mode={mode} />
         </div>
 
         {state.cases.length === 0 ? (
           <EmptyState
             icon={FolderOpen}
-            title="Sin expedientes DEMO"
-            description="Todavía no hay expedientes en este navegador. Cree el primero desde la sección Casos o restaure los datos de demostración."
+            title={mode === "demo" ? "Sin expedientes DEMO" : "Sin expedientes en AWS"}
+            description={
+              mode === "demo"
+                ? "Todavía no hay expedientes en este navegador. Cree el primero desde la sección Casos o restaure los datos de demostración."
+                : "La API AWS no devolvió expedientes. Cree el primero desde la sección Casos."
+            }
           >
             <button type="button" className="btn btn-primary" onClick={onNavigateCases}>
               Ir a Casos
@@ -159,7 +176,7 @@ export function DashboardView({
               <section className="card" aria-labelledby="dashboard-detail-title" style={{ marginTop: 16 }}>
                 <div className="section-heading">
                   <h3 id="dashboard-detail-title">Detalle · {selectedCase.caseReference}</h3>
-                  <DemoBadge />
+                  <ModeBadge mode={mode} />
                 </div>
                 <dl className="detail-grid">
                   <div>
@@ -191,7 +208,7 @@ export function DashboardView({
                   </div>
                   <div>
                     <dt>Origen</dt>
-                    <dd>DEMO local (localStorage)</dd>
+                    <dd>{mode === "demo" ? "DEMO local (localStorage)" : "Backend AWS (DynamoDB)"}</dd>
                   </div>
                 </dl>
               </section>
@@ -202,14 +219,20 @@ export function DashboardView({
 
       <section aria-labelledby="dashboard-records-title">
         <div className="section-heading">
-          <h2 id="dashboard-records-title">Registros recientes (DEMO)</h2>
-          <DemoBadge />
+          <h2 id="dashboard-records-title">
+            Registros recientes{mode === "demo" ? " (DEMO)" : ""}
+          </h2>
+          <ModeBadge mode={mode} />
         </div>
         {state.records.length === 0 ? (
           <EmptyState
             icon={ImagePlus}
-            title="Sin registros DEMO"
-            description="Asocie el primer registro desde la sección Registros dentales (solo metadatos, sin subir imágenes)."
+            title={mode === "demo" ? "Sin registros DEMO" : "Sin registros en AWS"}
+            description={
+              mode === "demo"
+                ? "Asocie el primer registro desde la sección Registros dentales (solo metadatos, sin subir imágenes)."
+                : "Asocie el primer registro desde la sección Registros dentales (subida directa a S3)."
+            }
           />
         ) : (
           <div className="table-wrap">
